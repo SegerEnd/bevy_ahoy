@@ -16,7 +16,7 @@ pub mod prelude {
     };
 
     pub use crate::{
-        AhoyPlugins, AhoySystems, CharacterController, CharacterControllerState,
+        AhoyPlugins, AhoySystems, CharacterController, CharacterControllerState, Noclip,
         camera::{CharacterControllerCamera, CharacterControllerCameraOf},
         input::{
             Climbdown, Crane, Crouch, GlobalMovement, Jump, Mantle, Movement, RotateCamera, SwimUp,
@@ -183,6 +183,7 @@ pub struct CharacterController {
     pub step_size: f32,
     pub crane_height: f32,
     pub crouch_speed_scale: f32,
+    pub noclip_speed_scale: f32,
     pub speed: f32,
     pub air_speed: f32,
     pub move_and_slide: MoveAndSlideConfig,
@@ -238,6 +239,7 @@ impl Default for CharacterController {
             water_gravity: 2.4,
             step_size: 0.7,
             crouch_speed_scale: 1.0 / 3.0,
+            noclip_speed_scale: 2.0,
             speed: 12.0,
             air_speed: 1.5,
             move_and_slide: MoveAndSlideConfig {
@@ -279,6 +281,17 @@ impl Default for CharacterController {
         }
     }
 }
+
+/// Lets the character fly through the world, ignoring gravity and geometry alike.
+///
+/// While present, no other movement runs: the character flies along its look direction at
+/// [`CharacterController::speed`] scaled by [`CharacterController::noclip_speed_scale`],
+/// with [`SwimUp`](input::SwimUp) and [`Crouch`](input::Crouch) going straight up and down.
+#[derive(Component, Clone, Copy, Reflect, PartialEq, Debug, Default)]
+#[cfg_attr(feature = "serialize", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serialize", reflect(Serialize, Deserialize))]
+#[reflect(Component)]
+pub struct Noclip;
 
 /// The look direction for the character.
 ///

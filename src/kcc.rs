@@ -4,7 +4,7 @@ use avian3d::{
 };
 use bevy_ecs::{
     intern::Interned,
-    query::QueryData,
+    query::{Has, QueryData},
     relationship::RelationshipSourceCollection,
     schedule::ScheduleLabel,
     system::lifetimeless::{Read, Write},
@@ -113,6 +113,7 @@ struct Ctx {
     rotation: Read<Rotation>,
     input: Write<AccumulatedInput>,
     cfg: Read<CharacterController>,
+    noclip: Has<Noclip>,
     water: Read<WaterState>,
     look: Option<Read<CharacterLook>>,
     colliders: Read<RigidBodyColliders>,
@@ -182,6 +183,17 @@ fn run_kcc(
         ctx.state.last_step_up.tick(time.delta());
         ctx.state.last_step_down.tick(time.delta());
 
+        ctx.state.orientation = ctx
+            .look
+            .map(CharacterLook::to_quat)
+            .unwrap_or(transform.rotation);
+
+        if ctx.noclip {
+            noclip_move(&time, &mut ctx, &mut transform);
+            apply_collider_movement(&mut ctx, original_transform, transform);
+            continue;
+        }
+
         depenetrate_character(&move_and_slide, &mut ctx, &mut transform);
         update_grounded(&move_and_slide, &colliders, &time, &mut ctx, &mut transform);
 
@@ -191,11 +203,6 @@ fn run_kcc(
             // here we'd handle things like spectator, dead, noclip, etc.
             start_gravity(&time, &mut ctx);
         }
-
-        ctx.state.orientation = ctx
-            .look
-            .map(CharacterLook::to_quat)
-            .unwrap_or(transform.rotation);
 
         let wish_velocity = calculate_wish_velocity(&ctx);
         let wish_velocity_3d = calculate_3d_wish_velocity(&ctx);
@@ -310,9 +317,13 @@ fn run_kcc(
         }
         // TODO: check_falling();
 
-        let movement = original_transform.compute_affine().inverse() * transform.compute_affine();
-        *ctx.transform = affine_to_transform(ctx.transform.compute_affine() * movement);
+        apply_collider_movement(&mut ctx, original_transform, transform);
     }
+}
+
+fn apply_collider_movement(ctx: &mut CtxItem, before: Transform, after: Transform) {
+    let movement = before.compute_affine().inverse() * after.compute_affine();
+    *ctx.transform = affine_to_transform(ctx.transform.compute_affine() * movement);
 }
 
 fn affine_to_transform(affine: Affine3A) -> Transform {
@@ -453,6 +464,32 @@ fn water_move(
     step_move(time, move_and_slide, ctx, transform);
 
     ctx.velocity.0 -= ctx.state.platform_velocity;
+}
+
+// Moves the transform directly instead of going through move and slide, so nothing blocks it
+fn noclip_move(time: &Time, ctx: &mut CtxItem, transform: &mut Transform) {
+    ctx.state.grounded = None;
+    ctx.state.crouching = false;
+    ctx.state.mantle = None;
+    ctx.state.crane_height_left = None;
+    // Quake's PM_DropTimers: nothing here consumes these, so they'd fire on landing
+    ctx.input.jumped = None;
+    ctx.input.tac = None;
+    ctx.input.craned = None;
+    ctx.input.mantled = None;
+    ctx.input.climbdown = None;
+
+    let speed = ctx.cfg.speed * ctx.cfg.noclip_speed_scale;
+    // `jumped` is usually bound through `Press`, so it only fires on the initial press.
+    let rise = f32::from(ctx.input.swim_up) - f32::from(ctx.input.crouched);
+    let direction = calculate_3d_wish_velocity(ctx).normalize_or_zero() + Vec3::Y * rise;
+    // Avoid Space + W + Look up to go faster than either alone
+    let wish_velocity = (direction * speed).clamp_length_max(speed);
+
+    ctx.velocity
+        .0
+        .smooth_nudge(&wish_velocity, ctx.cfg.acceleration_hz, time.delta_secs());
+    transform.translation += ctx.velocity.0 * time.delta_secs();
 }
 
 fn water_accelerate(wish_velocity: Vec3, acceleration_hz: f32, time: &Time, ctx: &mut CtxItem) {

@@ -46,6 +46,7 @@ impl Plugin for ExampleUtilPlugin {
         .add_observer(tweak_camera)
         .add_observer(tweak_directional_light)
         .add_observer(toggle_debug)
+        .add_observer(toggle_noclip)
         .add_observer(unlock_cursor_web)
         .insert_resource(DirectionalLightShadowMap { size: 4096 })
         .insert_resource(GlobalAmbientLight::NONE)
@@ -147,7 +148,7 @@ fn setup_ui(mut commands: Commands) {
             ..default()
         },
         Text::new(
-            "Controls:\nWASD: move\nSpace: jump\nCtrl: crouch\nEsc: free mouse\nR: reset position\nBacktick: Toggle Debug Menu",
+            "Controls:\nWASD: move\nSpace: jump\nCtrl: crouch\nV: toggle noclip\nEsc: free mouse\nR: reset position\nBacktick: Toggle Debug Menu",
         ),
     ));
     commands.spawn((
@@ -161,6 +162,11 @@ fn setup_ui(mut commands: Commands) {
             (
                 Action::<ToggleDebug>::new(),
                 bindings![KeyCode::Backquote, GamepadButton::Start],
+                Release::default(),
+            ),
+            (
+                Action::<ToggleNoclip>::new(),
+                bindings![KeyCode::KeyV, GamepadButton::North],
                 Release::default(),
             ),
         ]),
@@ -178,6 +184,10 @@ pub(super) struct Reset;
 #[action_output(bool)]
 pub(super) struct ToggleDebug;
 
+#[derive(Debug, InputAction)]
+#[action_output(bool)]
+pub(super) struct ToggleNoclip;
+
 fn reset_player(_fire: On<Fire<Reset>>, mut commands: Commands) {
     commands.run_system_cached(reset_player_inner);
 }
@@ -190,6 +200,22 @@ fn toggle_debug(
         Visibility::Hidden => Visibility::Inherited,
         _ => Visibility::Hidden,
     };
+}
+
+fn toggle_noclip(
+    _fire: On<Fire<ToggleNoclip>>,
+    player: Single<
+        (Entity, Has<Noclip>),
+        (With<CharacterController>, With<CharacterControllerCamera>),
+    >,
+    mut commands: Commands,
+) {
+    let (player, noclip) = player.into_inner();
+    if noclip {
+        commands.entity(player).remove::<Noclip>();
+    } else {
+        commands.entity(player).insert(Noclip);
+    }
 }
 
 fn reset_player_inner(
